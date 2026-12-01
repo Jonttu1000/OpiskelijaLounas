@@ -136,21 +136,42 @@ summary {
 .profile-trigger {
   width: 38px;
   height: 38px;
+  flex: 0 0 38px;
   display: grid;
   place-items: center;
+  overflow: hidden;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   color: #707b76;
   background: #edf0ee;
 }
-.profile-trigger svg {
+.profile-trigger svg,
+.profile-trigger img {
   width: 21px;
   height: 21px;
+}
+.profile-trigger svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.profile-trigger img {
+  display: block;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+#profile-menu-avatar:not([hidden]) + #profile-menu-placeholder {
+  display: none;
+}
+.profile-trigger img[hidden],
+.profile-trigger svg[hidden] {
+  display: none;
 }
 .profile-dropdown {
   position: absolute;

@@ -3,6 +3,7 @@ import {
   getDailyMenu,
   getWeeklyMenu,
   getCurrentUser,
+  getAvatarUrl,
   updateUser,
   loginUser,
   registerUser,
@@ -16,7 +17,7 @@ const state = {
   selectedRestaurant: null,
   currentView: "day", // 'day' or 'week'
   userLocation: null, // { latitude: Number, longitude: Number } or null
-  currentUser: null, //
+  currentUser: null, // Obj { _id: String, username: String, email: String, avatar: String } or null
   favourite: null, // Restaurant id : String
   sortOption: "name-asc", // 'name-asc', 'name-desc', 'location', 'favourite'
   authToken: localStorage.getItem("token") || null,
@@ -52,6 +53,8 @@ const elements = {
   loginError: document.querySelector("#login-error"),
   closeLogin: document.querySelector("#close-login"),
   profileMenu: document.querySelector(".profile-menu"),
+  profileMenuAvatar: document.querySelector("#profile-menu-avatar"),
+  profileMenuPlaceholder: document.querySelector("#profile-menu-placeholder"),
   profileMenuUsername: document.querySelector("#profile-menu-username"),
   logoutButton: document.querySelector("#logout-button"),
 
@@ -65,9 +68,16 @@ const elements = {
   profileLink: document.querySelector("#open-profile-dialog"),
   profileClose: document.querySelector("#close-profile-dialog"),
   profileCancel: document.querySelector("#cancel-profile-dialog"),
+  profileForm: document.querySelector("#profile-form"),
+
+  profileAvatarInput: document.querySelector("#profile-avatar-input"),
+
+  profileSaveButton: document.querySelector(".profile-save-button"),
+  profileSaveStatus: document.querySelector("#profile-save-status"),
 
   profileUsername: document.querySelector("#profile-username"),
   profileEmail: document.querySelector("#profile-email"),
+  profilePassword: document.querySelector("#profile-password"),
 
   profileAvatarPreview: document.querySelector("#profile-avatar-preview"),
   profileAvatarPlaceholder: document.querySelector(
@@ -76,6 +86,45 @@ const elements = {
 };
 
 let menuRequestId = 0;
+let avatarPreviewUrl = null; // Store the current avatar preview URL for cleanup
+let profileSaving = false; // Flag to prevent multiple simultaneous save operations
+
+const updateProfileSavedButton = () => {
+  const user = state.currentUser;
+
+  if (!user || profileSaving) {
+    elements.profileSaveButton.disabled = true;
+    return;
+  }
+
+  const hasChanges =
+    elements.profileUsername.value.trim() !== (user.username || "") ||
+    elements.profileEmail.value.trim() !== (user.email || "") ||
+    elements.profilePassword.value.length > 0 ||
+    Boolean(elements.profileAvatarInput.files.length > 0);
+
+  elements.profileSaveButton.disabled = !hasChanges;
+};
+
+const clearAvatarPreviewUrl = () => {
+  if (avatarPreviewUrl) {
+    URL.revokeObjectURL(avatarPreviewUrl);
+    avatarPreviewUrl = null;
+  }
+};
+
+const setProfileAvatarPreview = (src) => {
+  const avatarUrl = getAvatarUrl(src);
+
+  if (avatarUrl) {
+    elements.profileAvatarPreview.src = avatarUrl;
+    elements.profileAvatarPreview.hidden = false;
+    elements.profileAvatarPlaceholder.hidden = true;
+  } else {
+    elements.profileAvatarPreview.hidden = true;
+    elements.profileAvatarPlaceholder.hidden = false;
+  }
+};
 
 // Creates a new HTML element
 const createElement = (tag, className = "", textContent = "") => {
@@ -523,15 +572,17 @@ const openProfileDialog = async (event) => {
     //populate fields
     elements.profileUsername.value = user.username || "";
     elements.profileEmail.value = user.email || "";
+    elements.profilePassword.value = "";
 
-    if (user.avatar) {
-      elements.profileAvatarPreview.src = user.avatar;
-      elements.profileAvatarPreview.hidden = false;
-      elements.profileAvatarPlaceholder.hidden = true;
-    } else {
-      elements.profileAvatarPreview.hidden = true;
-      elements.profileAvatarPlaceholder.hidden = false;
-    }
+    elements.profileAvatarInput.value = "";
+    clearAvatarPreviewUrl();
+
+    setProfileAvatarPreview(user.avatar);
+
+    elements.profileSaveStatus.textContent =
+      "Muokkaa tietoja ja tallenna muutokset.";
+
+    updateProfileSavedButton();
 
     elements.profileDialog.showModal();
   } catch (error) {
@@ -540,12 +591,53 @@ const openProfileDialog = async (event) => {
   }
 };
 
+const handlePRofileAvatarChange = () => {
+  const file = elements.profileAvatarInput.files?.[0];
+
+  if (!file) {
+    clearAvatarPreviewUrl();
+    setProfileAvatarPreview(state.currentUser?.avatar);
+    updateProfileSavedButton();
+    return;
+  }
+
+  //validate File type
+  if (file.type && !file.type.startsWith("image/")) {
+    elements.profileAvatarInput.value = "";
+    elements.profileSaveStatus.textContent = "Virhe: Valitse kuva tiedosto.";
+
+    updateProfileSavedButton();
+    return;
+  }
+
+  clearAvatarPreviewUrl();
+  avatarPreviewUrl = URL.createObjectURL(file);
+  setProfileAvatarPreview(avatarPreviewUrl);
+  elements.profileSaveStatus.textContent =
+    "Uusi profiilikuva valittu. Tallenna muutokset";
+
+  updateProfileSavedButton();
+};
+
 //User login handling
 const updateAuthUI = () => {
   const isLoggedIn = Boolean(state.authToken && state.currentUser);
+  const avatarUrl = getAvatarUrl(state.currentUser?.avatar);
+  const avatarLoadFailed =
+    avatarUrl && elements.profileMenuAvatar.dataset.failedUrl === avatarUrl;
 
   elements.loginButton.hidden = isLoggedIn;
   elements.profileMenu.hidden = !isLoggedIn;
+  elements.profileMenuAvatar.hidden = !avatarUrl || avatarLoadFailed;
+  elements.profileMenuPlaceholder.hidden =
+    Boolean(avatarUrl) && !avatarLoadFailed;
+
+  if (avatarUrl && elements.profileMenuAvatar.src !== avatarUrl) {
+    elements.profileMenuAvatar.dataset.failedUrl = "";
+    elements.profileMenuAvatar.src = avatarUrl;
+  } else if (!avatarUrl) {
+    elements.profileMenuAvatar.dataset.failedUrl = "";
+  }
 
   elements.profileMenuUsername.textContent =
     state.currentUser?.username ?? "Anonymous";
@@ -579,6 +671,159 @@ const setAuthMode = (registerMode) => {
   elements.loginError.textContent = "";
 };
 
+const saveProfile = async (event) => {
+  event.preventDefault();
+
+  if (!state.currentUser || !state.authToken) {
+    alert("You must be logged in to save your profile.");
+    return;
+  }
+
+  const username = elements.profileUsername.value.trim();
+  const email = elements.profileEmail.value.trim();
+  const password = elements.profilePassword.value;
+  const avatarFile = elements.profileAvatarInput.files?.[0];
+
+  if (!username || !email) {
+    elements.profileSaveStatus.textContent =
+      "Virhe: Käyttäjänimi ja sähköposti eivät voi olla tyhjiä.";
+    return;
+  }
+
+  const userData = {};
+
+  const user = state.currentUser;
+
+  if (username !== user.username) {
+    userData.username = username;
+  }
+
+  if (email !== user.email) {
+    userData.email = email;
+  }
+
+  if (password) {
+    userData.password = password;
+  }
+
+  const hasUserChanges = Object.keys(userData).length > 0;
+
+  if (hasUserChanges || avatarFile) {
+    profileSaving = true;
+    elements.profileSaveButton.disabled = true;
+    elements.profileSaveStatus.textContent = "Tallennetaan käyttäjätietoja...";
+
+    let profileDetailsSaved = false;
+    let avatarSaved = false;
+
+    try {
+      if (hasUserChanges) {
+        const response = await updateUser(state.authToken, userData);
+
+        profileDetailsSaved = true;
+
+        if (userData.email !== undefined) {
+          state.currentUser.email = response.email ?? userData.email;
+        }
+        if (userData.username !== undefined) {
+          state.currentUser.username = response.username ?? userData.username;
+        }
+
+        if (response?.data) {
+          state.currentUser = {
+            ...state.currentUser,
+            ...response.data,
+          };
+        }
+      }
+
+      if (avatarFile) {
+        const avatarResponse = await uploadAvatar(
+          state.authToken,
+          avatarFile,
+        );
+        avatarSaved = true;
+
+        const uploadedAvatar =
+          avatarResponse?.avatar ?? avatarResponse?.data?.avatar;
+        if (uploadedAvatar) {
+          state.currentUser.avatar = uploadedAvatar;
+        }
+      }
+
+      //Refresh userdata from API
+      try {
+        const updatedUser = await getCurrentUser(state.authToken);
+        state.currentUser = {
+          ...updatedUser,
+          avatar: updatedUser.avatar || state.currentUser.avatar,
+        };
+      } catch (error) {
+        console.warn("PRofile saved, but refrash failed:", error);
+      }
+
+      // Update application state
+      state.favourite = state.currentUser.favouriteRestaurant
+        ? String(state.currentUser.favouriteRestaurant)
+        : null;
+
+      updateAuthUI();
+      renderRestaurants();
+      updateDetailFavoriteButton();
+
+      //Update avatar preview
+      if (avatarSaved) {
+        elements.profileAvatarInput.value = "";
+        clearAvatarPreviewUrl();
+      }
+
+      setProfileAvatarPreview(state.currentUser.avatar);
+
+      elements.profileUsername.value = state.currentUser.username || "";
+      elements.profileEmail.value = state.currentUser.email || "";
+      elements.profilePassword.value = "";
+
+      elements.profileSaveStatus.textContent =
+        "Käyttäjätiedot tallennettu onnistuneesti.";
+    } catch (error) {
+      console.error("Error saving user details:", error);
+
+      if (profileDetailsSaved) {
+        try {
+          state.currentUser = await getCurrentUser(state.authToken);
+        } catch (refreshError) {
+          console.warn("Could not refresh user data:", refreshError);
+        }
+
+        state.favourite = state.currentUser.favouriteRestaurant
+          ? String(state.currentUser.favouriteRestaurant)
+          : null;
+
+        updateAuthUI();
+        renderRestaurants();
+        updateDetailFavoriteButton();
+
+        elements.profileUsername.value = state.currentUser.username || "";
+        elements.profileEmail.value = state.currentUser.email || "";
+      }
+
+      if (profileDetailsSaved && !avatarSaved && avatarFile) {
+        elements.profileSaveStatus.textContent =
+          "Käyttäjätiedot tallennettu, mutta profiilikuvaa ei voitu tallentaa. Yritä uudelleen.";
+      } else {
+        elements.profileSaveStatus.textContent =
+          error.message ||
+          "Käyttäjätietojen tallennus epäonnistui. Yritä uudelleen.";
+      }
+    } finally {
+      profileSaving = false;
+
+      elements.profileSaveButton.textContent = "Tallenna muutokset";
+
+      updateProfileSavedButton();
+    }
+  }
+};
 //Event listeners
 const setupEventListeners = () => {
   // === PRofile dialog ===
@@ -595,6 +840,26 @@ const setupEventListeners = () => {
       toggleFavorite(state.selectedRestaurant);
     }
   });
+  elements.profilePassword.addEventListener("input", updateProfileSavedButton);
+  elements.profileUsername.addEventListener("input", updateProfileSavedButton);
+  elements.profileEmail.addEventListener("input", updateProfileSavedButton);
+  elements.profileAvatarInput.addEventListener(
+    "change",
+    handlePRofileAvatarChange,
+  );
+  elements.profileMenuAvatar.addEventListener("error", () => {
+    elements.profileMenuAvatar.dataset.failedUrl =
+      elements.profileMenuAvatar.src;
+    elements.profileMenuAvatar.hidden = true;
+    elements.profileMenuPlaceholder.hidden = false;
+  });
+  elements.profileAvatarPreview.addEventListener("error", () => {
+    elements.profileAvatarPreview.hidden = true;
+    elements.profileAvatarPlaceholder.hidden = false;
+    elements.profileSaveStatus.textContent =
+      "Profiilikuvan lataaminen epäonnistui.";
+  });
+  elements.profileForm.addEventListener("submit", saveProfile);
 
   elements.restaurantList.addEventListener("click", async (event) => {
     // Favourite button clicked

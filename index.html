@@ -90,7 +90,12 @@
           </button>
           <details class="profile-menu" hidden>
             <summary class="profile-trigger" aria-label="Avaa profiilivalikko">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
+              <img id="profile-menu-avatar" alt="" aria-hidden="true" hidden />
+              <svg
+                id="profile-menu-placeholder"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
                 <circle cx="12" cy="8" r="3.5"></circle>
                 <path d="M5 20c.7-3.5 3.1-5.5 7-5.5s6.3 2 7 5.5"></path>
               </svg>
@@ -196,8 +201,13 @@
             </button>
           </div>
 
-          <p class="profile-save-note">
-            Tallennustoiminto toteutetaan seuraavassa vaiheessa.
+          <p
+            id="profile-save-status"
+            class="profile-save-note"
+            role="status"
+            aria-live="polite"
+          >
+            Muokkaa tietoja ja tallenna muutokset.
           </p>
 
         </form>

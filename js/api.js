@@ -1,6 +1,21 @@
 //TODO: handles api communication -> returns data.
 
 const API_BASE_URL = "https://media2.edu.metropolia.fi/restaurant/api/v1";
+const AVATAR_BASE_URL = "https://media2.edu.metropolia.fi/restaurant/uploads/";
+
+export const getAvatarUrl = (avatar) => {
+  const value = typeof avatar === "string" ? avatar : avatar?.url;
+
+  if (typeof value !== "string" || !value.trim()) {
+    return null;
+  }
+
+  try {
+    return new URL(value.trim(), AVATAR_BASE_URL).href;
+  } catch {
+    return null;
+  }
+};
 
 const fetchData = async (endpoint, options = {}) => {
   try {
@@ -89,18 +104,18 @@ export const updateUser = async (token, userData) => {
   });
 };
 
-export  const uploadAvatar = async (token, file) => {
-    const formData = new FormData();
-    formData.append("avatar", file);
+export const uploadAvatar = async (token, file) => {
+  const formData = new FormData();
+  formData.append("avatar", file);
 
-    return await fetchData("/users/avatar", {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${token}`,
-        },
-        body: formData,
-    });
-}
+  return await fetchData("/users/avatar", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: formData,
+  });
+};
 
 export const registerUser = async (username, email, password) => {
   return await fetchData("/users", {
